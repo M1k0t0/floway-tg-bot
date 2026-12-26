@@ -406,7 +406,6 @@ const exportUsageRecord = (keyId: string, upstreamId: string | null, quantity: s
   keyId,
   model: 'm',
   upstream: upstreamId,
-  modelKey: 'm',
   hour: '2026-07-01T12',
   pricingSelector: {},
   requests: 1,

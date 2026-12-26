@@ -3,7 +3,7 @@
 Telegram bot for Floway users to bind their Floway account, manage their own
 API keys, inspect upstreams, and view ChatGPT quota-window usage.
 
-The minimum supported Floway admin export version is **25**.
+The minimum supported Floway admin export version is **36**.
 
 ## Setup
 

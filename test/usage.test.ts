@@ -36,7 +36,6 @@ const usageRecord = (
   keyId,
   model: 'm',
   upstream,
-  modelKey: 'm',
   hour,
   pricingSelector,
   requests,

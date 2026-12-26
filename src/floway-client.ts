@@ -1,4 +1,5 @@
 import { redactText, redactValue } from './redact.js';
+import { cloneUsageRecord } from './usage.js';
 import type {
   ApiKeyRecord,
   AuthMeResponse,
@@ -9,7 +10,6 @@ import type {
   FlowayUser,
   GlobalUsageSnapshot,
   LoginResponse,
-  PricingSelector,
   TokenUsageResponse,
   UpstreamModelsResponse,
   UpstreamRecord,
@@ -153,16 +153,7 @@ export class FlowayClient {
         id: apiKey.id,
         userId: apiKey.userId,
       })),
-      usage: payload.data.usage.map(record => ({
-        keyId: record.keyId,
-        model: record.model,
-        upstream: record.upstream,
-        modelKey: record.modelKey,
-        hour: record.hour,
-        pricingSelector: clonePricingSelector(record.pricingSelector),
-        requests: record.requests,
-        metrics: record.metrics.map(metric => ({ ...metric })),
-      })),
+      usage: payload.data.usage.map(cloneUsageRecord),
     };
     this.globalExportCache = {
       expiresAt: now + this.options.usageExportCacheTtlSeconds * 1000,
@@ -286,12 +277,6 @@ export class FlowayClient {
     return parsed as T;
   }
 }
-
-const clonePricingSelector = (selector: PricingSelector): PricingSelector =>
-  Object.fromEntries(Object.entries(selector).map(([key, value]) => [
-    key,
-    typeof value === 'string' ? value : { ...value },
-  ]));
 
 const validateLoginResponse = (value: unknown): LoginResponse => {
   const record = requireRecord(value, 'login response');
@@ -484,7 +469,7 @@ const quotaTimestampMs = (value: unknown): number | null => {
 const validateExportPayload = (value: unknown): FlowayExportPayload => {
   const payload = requireRecord(value, 'export response');
   const data = requireRecord(payload.data, 'export data');
-  if (!Number.isSafeInteger(payload.version) || (payload.version as number) < 25
+  if (!Number.isSafeInteger(payload.version) || (payload.version as number) < 36
     || typeof payload.exportedAt !== 'string'
     || !Array.isArray(data.users)
     || !Array.isArray(data.apiKeys)
@@ -507,7 +492,7 @@ const validateExportPayload = (value: unknown): FlowayExportPayload => {
     const usage = requireRecord(item, `usage record ${index}`);
     if (typeof usage.keyId !== 'string' || typeof usage.model !== 'string'
       || !(usage.upstream === null || typeof usage.upstream === 'string')
-      || typeof usage.modelKey !== 'string' || typeof usage.hour !== 'string'
+      || typeof usage.hour !== 'string'
       || !Number.isSafeInteger(usage.requests) || !Array.isArray(usage.metrics)
       || !isRecord(usage.pricingSelector)) {
       throw invalidResponse(`usage record ${index}`);

@@ -111,7 +111,6 @@ describe('formatters', () => {
       last_used_at: null,
       upstream_ids: ['up_a'],
       dump_retention_seconds: null,
-      responses_retention_seconds: 0,
     };
 
     const text = formatKeys([key]);

@@ -7,11 +7,12 @@ const rawUpstream = (id: string, kind = 'copilot') => ({
   kind,
   name: id,
   enabled: true,
+  usage_refresh_interval_minutes: 0,
   sort_order: 0,
   created_at: '2026-06-21T00:00:00.000Z',
   updated_at: '2026-06-21T00:00:00.000Z',
-  flag_overrides: {},
-  flag_defaults: {},
+  option_overrides: {},
+  option_defaults: {},
   disabled_public_model_ids: [],
   proxy_fallback_list: [],
   model_prefix: null,
@@ -247,14 +248,14 @@ describe('FlowayClient', () => {
     }
   });
 
-  it('sanitizes exported api key secrets and caches the raw export briefly', async () => {
+  it('sanitizes exported API key secrets before caching the usage snapshot', async () => {
     let exportCalls = 0;
     const fetchImpl: typeof fetch = async (input) => {
       const url = String(input);
       if (url.endsWith('/auth/login')) return adminLoginResponse();
       exportCalls += 1;
       return jsonResponse({
-        version: 25,
+        version: 36,
         exportedAt: '2026-06-21T00:00:00.000Z',
         data: {
           users: [{ id: 1, username: 'admin', deletedAt: null }],
@@ -264,19 +265,18 @@ describe('FlowayClient', () => {
             name: 'Key',
             key: 'raw-secret',
             serverSecret: 'server-secret',
+            enabled: true,
             createdAt: 'x',
             lastUsedAt: 'y',
             upstreamIds: null,
             deletedAt: null,
             dumpRetentionSeconds: 60,
-            openaiResponsesRetentionSeconds: 86400,
           }],
           upstreams: [],
           usage: [{
             keyId: 'k',
             model: 'm',
             upstream: 'up_a',
-            modelKey: 'm',
             hour: '2026-06-21T00',
             pricingSelector: { serviceTier: 'priority' },
             requests: 1,
@@ -302,7 +302,6 @@ describe('FlowayClient', () => {
       keyId: 'k',
       model: 'm',
       upstream: 'up_a',
-      modelKey: 'm',
       hour: '2026-06-21T00',
       pricingSelector: { serviceTier: 'priority' },
       requests: 1,
@@ -310,11 +309,55 @@ describe('FlowayClient', () => {
     });
   });
 
+  it('keeps historical usage for disabled keys in a v36 export and only caches reporting fields', async () => {
+    const exportedAt = '2026-12-23T12:00:00.000Z';
+    const user = { id: 7, username: 'alice', deletedAt: null };
+    const key = { id: 'key-a', userId: 7 };
+    const threshold = { operator: 'gte', value: 128000 };
+    const metric = { metric: 'input_tokens', quantity: '150000', unitPrice: '0.000001' };
+    const row = {
+      keyId: key.id,
+      model: 'gpt-public',
+      upstream: 'up_a',
+      hour: '2026-12-23T11',
+      pricingSelector: { inputTokens: threshold },
+      requests: 1,
+      metrics: [metric],
+    };
+    const fetchImpl: typeof fetch = async input => {
+      if (String(input).endsWith('/auth/login')) return adminLoginResponse();
+      expect(String(input)).toBe('https://floway.example/api/export');
+      return jsonResponse({
+        version: 36,
+        exportedAt,
+        data: {
+          users: [{ ...user, passwordHash: 'private' }],
+          apiKeys: [{ ...key, enabled: false, upstreamIds: ['up_b'], key: 'private', serverSecret: 'private' }],
+          upstreams: [rawUpstream('up_a')],
+          clientSettings: [{ scope: 'key', scopeId: key.id, settings: {} }],
+          usage: [{
+            ...row,
+            pricingSelector: { inputTokens: { ...threshold, extra: 'private' } },
+            metrics: [{ ...metric, extra: 'private' }],
+            extra: 'private',
+          }],
+        },
+      });
+    };
+
+    await expect(createClient(fetchImpl).exportUsageSnapshot()).resolves.toStrictEqual({
+      exportedAt,
+      users: [user],
+      apiKeys: [key],
+      usage: [row],
+    });
+  });
+
   it('rejects malformed export envelopes before mapping nested arrays', async () => {
     const fetchImpl: typeof fetch = async (input) =>
       String(input).endsWith('/auth/login')
         ? adminLoginResponse()
-        : jsonResponse({ version: 25, exportedAt: 'x', data: { users: 'not-an-array' } });
+        : jsonResponse({ version: 36, exportedAt: 'x', data: { users: 'not-an-array' } });
 
     await expect(createClient(fetchImpl).exportUsageSnapshot()).rejects.toThrow('Invalid Floway export response');
   });
@@ -378,7 +421,7 @@ describe('FlowayClient', () => {
     const fetchImpl: typeof fetch = async (input) =>
       String(input).endsWith('/auth/login')
         ? adminLoginResponse()
-        : jsonResponse({ version: 24, exportedAt: '2026-11-24T00:00:00.000Z', data: { users: [], apiKeys: [], upstreams: [], usage: [] } });
+        : jsonResponse({ version: 35, exportedAt: '2026-12-23T00:00:00.000Z', data: { users: [], apiKeys: [], upstreams: [], usage: [] } });
 
     await expect(createClient(fetchImpl).exportUsageSnapshot()).rejects.toThrow('Invalid Floway export response');
   });
@@ -387,10 +430,10 @@ describe('FlowayClient', () => {
     const fetchImpl: typeof fetch = async (input) =>
       String(input).endsWith('/auth/login')
         ? adminLoginResponse()
-        : jsonResponse({ version: 26, exportedAt: '2026-11-24T00:00:00.000Z', data: { users: [], apiKeys: [], upstreams: [], usage: [] } });
+        : jsonResponse({ version: 37, exportedAt: '2026-12-23T00:00:00.000Z', data: { users: [], apiKeys: [], upstreams: [], usage: [] } });
 
     await expect(createClient(fetchImpl).exportUsageSnapshot()).resolves.toMatchObject({
-      exportedAt: '2026-11-24T00:00:00.000Z',
+      exportedAt: '2026-12-23T00:00:00.000Z',
       users: [],
       apiKeys: [],
       usage: [],
@@ -424,8 +467,8 @@ describe('FlowayClient', () => {
     const fetchImpl: typeof fetch = async (input, init) => {
       calls.push({ url: String(input), session: new Headers(init?.headers).get('x-floway-session') });
       return jsonResponse([
-        { id: 'up_a', name: 'A', kind: 'chatgpt', enabled: true, hue: 1, cachedModelCount: 3 },
-        { id: 'up_b', name: 'B', kind: 'copilot', enabled: false, hue: 2, cachedModelCount: null },
+        { id: 'up_a', name: 'A', kind: 'chatgpt', enabled: true, hue: 1, modelCount: 3 },
+        { id: 'up_b', name: 'B', kind: 'copilot', enabled: false, hue: 2, modelCount: null },
       ]);
     };
 
@@ -635,7 +678,8 @@ describe('FlowayClient', () => {
         last_used_at: null,
         upstream_ids: null,
         dump_retention_seconds: null,
-        responses_retention_seconds: 0,
+        enabled: true,
+        client_settings: {},
       });
     };
     const client = createClient(fetchImpl);

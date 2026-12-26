@@ -51,7 +51,6 @@ export interface ApiKeyRecord {
   last_used_at: string | null;
   upstream_ids: string[] | null;
   dump_retention_seconds: number | null;
-  responses_retention_seconds: number;
 }
 
 export interface ModelsCacheStatus {
@@ -151,7 +150,6 @@ export interface UsageRecord {
   readonly keyId: string;
   readonly model: string;
   readonly upstream: string | null;
-  readonly modelKey: string;
   readonly hour: string;
   readonly pricingSelector: PricingSelector;
   readonly requests: number;

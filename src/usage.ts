@@ -208,20 +208,19 @@ export const scopeUsageSnapshotForUser = (
 };
 
 const clonePricingSelector = (selector: PricingSelector): PricingSelector =>
-  Object.fromEntries(Object.entries(selector).map(([key, value]) => [
+  Object.fromEntries(Object.entries(selector).map(([key, coordinate]) => [
     key,
-    typeof value === 'string' ? value : { ...value },
+    typeof coordinate === 'string' ? coordinate : { operator: coordinate.operator, value: coordinate.value },
   ]));
 
-const cloneUsageRecord = (record: UsageRecord): UsageRecord => ({
+export const cloneUsageRecord = (record: UsageRecord): UsageRecord => ({
   keyId: record.keyId,
   model: record.model,
   upstream: record.upstream,
-  modelKey: record.modelKey,
   hour: record.hour,
   pricingSelector: clonePricingSelector(record.pricingSelector),
   requests: record.requests,
-  metrics: record.metrics.map(metric => ({ ...metric })),
+  metrics: record.metrics.map(({ metric, quantity, unitPrice }) => ({ metric, quantity, unitPrice })),
 });
 
 export const addUsageRecord = (totals: UsageTotals, record: UsageRecord): void => {
